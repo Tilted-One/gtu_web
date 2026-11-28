@@ -5,6 +5,7 @@
 // Data source: https://github.com/Tilted-One/gtu_parser
 
 const DATA_BASE = "https://raw.githubusercontent.com/Tilted-One/gtu_parser/main/data/";
+const LOCAL_DATA_BASE = "data/";
 const DATA_CACHE = "gtu-data";
 const CACHED_DB = "offline/timetable.sqlite"; // cache keys only, never fetched
 const CACHED_INFO = "offline/current.json";
@@ -50,12 +51,36 @@ export async function loadCached() {
   }
 }
 
+async function fetchInfo(base) {
+  const res = await fetchWithTimeout(`${base}current.json?t=${Date.now()}`);
+  return { base, info: await res.json() };
+}
+
+function isNewerInfo(candidate, current) {
+  if (!current) return true;
+  const aTime = Date.parse(candidate.generated_at ?? "") || 0;
+  const bTime = Date.parse(current.generated_at ?? "") || 0;
+  if (aTime !== bTime) return aTime > bTime;
+  return (Number(candidate.week) || 0) > (Number(current.week) || 0);
+}
+
 // Returns { timetable, info } when the server has a version other than `knownVersion`,
 // null when it is the same one. Throws when offline or the server is unreachable.
 export async function loadLatest(knownVersion) {
-  const info = await (await fetchWithTimeout(`${DATA_BASE}current.json`)).json();
+  const results = await Promise.allSettled([fetchInfo(DATA_BASE), fetchInfo(LOCAL_DATA_BASE)]);
+  let chosen = null;
+  for (const r of results) {
+    if (r.status === "fulfilled" && isNewerInfo(r.value.info, chosen?.info)) {
+      chosen = r.value;
+    }
+  }
+  if (!chosen) {
+    const firstErr = results.find((r) => r.status === "rejected")?.reason;
+    throw firstErr ?? new Error("could not load current.json");
+  }
+  const { base, info } = chosen;
   if (info.version === knownVersion) return null;
-  const buf = await (await fetchWithTimeout(`${DATA_BASE}${encodeURIComponent(info.file)}?v=${info.version}`)).arrayBuffer();
+  const buf = await (await fetchWithTimeout(`${base}${encodeURIComponent(info.file)}?v=${encodeURIComponent(info.version)}`)).arrayBuffer();
   const timetable = await open(new Uint8Array(buf));
   if ("caches" in self) {
     const cache = await caches.open(DATA_CACHE);

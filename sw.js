@@ -5,7 +5,7 @@
 // (stale-while-revalidate), so a new deploy shows up on the next visit. Bump VERSION when
 // the list below changes, so old caches are dropped.
 
-const VERSION = "shell-v14";
+const VERSION = "shell-v15";
 const SHELL = [
   "./",
   "index.html",
